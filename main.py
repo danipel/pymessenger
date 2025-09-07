@@ -1,3 +1,4 @@
+import os
 from flask import Flask, render_template, request
 from flask_socketio import SocketIO, emit, send
 
@@ -5,7 +6,9 @@ app = Flask(__name__)
 # Es una buena práctica configurar una clave secreta para las sesiones de Flask.
 # En un proyecto real, esto debería cargarse desde una variable de entorno.
 app.config['SECRET_KEY'] = 'a_very_secret_key'
-socketio = SocketIO(app, async_mode='eventlet')
+# Añadimos cors_allowed_origins="*" para permitir conexiones desde cualquier origen.
+# Esto soluciona el problema de que los mensajes no se muestren en el navegador.
+socketio = SocketIO(app, async_mode='eventlet', cors_allowed_origins="*")
 
 # Diccionario para almacenar los usuarios conectados y su ID de sesión (sid)
 connected_users = {}
@@ -69,6 +72,8 @@ def handle_private_message(data):
 
 
 if __name__ == '__main__':
+    # Usamos os.environ.get para leer el puerto de las variables de entorno,
+    # con 8080 como valor por defecto si no se encuentra.
+    port = int(os.environ.get('PORT', 8080))
     # Usamos socketio.run para iniciar el servidor.
-    # Eventlet es necesario para el rendimiento en producción.
-    socketio.run(app, host='0.0.0.0', port=8080, debug=True)
+    socketio.run(app, host='0.0.0.0', port=port, debug=True)
