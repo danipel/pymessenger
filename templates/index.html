@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Flask Messenger</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.7.2/socket.io.js"></script>
+    <style>
+        :root {
+            --bg-color: #1a1a1d;
+            --primary-color: #25282e;
+            --secondary-color: #c3073f;
+            --accent-color: #950740;
+            --text-color: #e0e0e0;
+            --light-grey: #4e4e50;
+            --font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+
+        body {
+            font-family: var(--font-family);
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            margin: 0;
+            padding: 0;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+        }
+
+        .chat-container {
+            display: flex;
+            width: 80%;
+            height: 90vh;
+            max-width: 1200px;
+            background-color: var(--primary-color);
+            border-radius: 10px;
+            overflow: hidden;
+            box-shadow: 0 10px 20px rgba(0, 0, 0, 0.2);
+        }
+
+        .sidebar {
+            width: 25%;
+            background-color: rgba(0,0,0,0.1);
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            border-right: 1px solid var(--light-grey);
+        }
+
+        .sidebar h2 {
+            margin-top: 0;
+            border-bottom: 2px solid var(--secondary-color);
+            padding-bottom: 10px;
+        }
+        
+        #user-id-display {
+            font-size: 0.8em;
+            color: var(--light-grey);
+            margin-bottom: 15px;
+            word-wrap: break-word;
+        }
+
+        #user-list {
+            list-style: none;
+            padding: 0;
+            margin: 0;
+            flex-grow: 1;
+            overflow-y: auto;
+        }
+
+        #user-list li {
+            padding: 10px;
+            cursor: pointer;
+            border-radius: 5px;
+            transition: background-color 0.3s;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        #user-list li:hover {
+            background-color: var(--light-grey);
+        }
+
+        .main-chat {
+            width: 75%;
+            display: flex;
+            flex-direction: column;
+        }
+        
+        header {
+            padding: 20px;
+            background-color: rgba(0,0,0,0.2);
+            border-bottom: 1px solid var(--light-grey);
+        }
+
+        header h1 {
+            margin: 0;
+            font-size: 1.5em;
+        }
+
+        #messages {
+            flex-grow: 1;
+            padding: 20px;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+        }
+        
+        .message {
+            max-width: 70%;
+            padding: 10px 15px;
+            border-radius: 15px;
+            margin-bottom: 10px;
+            line-height: 1.4;
+        }
+        
+        .message.sent {
+            background-color: var(--secondary-color);
+            align-self: flex-end;
+            border-bottom-right-radius: 3px;
+        }
+
+        .message.received {
+            background-color: var(--light-grey);
+            align-self: flex-start;
+            border-bottom-left-radius: 3px;
+        }
+        
+        .message.private {
+            background-color: var(--accent-color);
+            border: 1px dashed var(--secondary-color);
+        }
+
+        .message .sender {
+            font-weight: bold;
+            font-size: 0.8em;
+            display: block;
+            margin-bottom: 5px;
+            color: rgba(255,255,255,0.7);
+        }
+
+        .input-area {
+            display: flex;
+            padding: 20px;
+            background-color: rgba(0,0,0,0.2);
+        }
+
+        #message_input, #recipient_input {
+            border: none;
+            padding: 12px;
+            border-radius: 20px;
+            background-color: var(--light-grey);
+            color: var(--text-color);
+            font-family: var(--font-family);
+        }
+
+        #message_input {
+            flex-grow: 1;
+        }
+        
+        #recipient_input {
+            width: 150px;
+            margin-right: 10px;
+        }
+
+        #send_button {
+            border: none;
+            background-color: var(--secondary-color);
+            color: white;
+            padding: 10px 20px;
+            border-radius: 20px;
+            cursor: pointer;
+            margin-left: 10px;
+            transition: background-color 0.3s;
+        }
+
+        #send_button:hover {
+            background-color: var(--accent-color);
+        }
+    </style>
+</head>
+<body>
+    <div class="chat-container">
+        <div class="sidebar">
+            <h2 id="user-id-header">Tu ID:</h2>
+            <p id="user-id-display">Conectando...</p>
+            <h2>Usuarios Conectados</h2>
+            <ul id="user-list"></ul>
+        </div>
+        <div class="main-chat">
+            <header>
+                <h1>Chat Público</h1>
+            </header>
+            <div id="messages"></div>
+            <form class="input-area" id="message_form">
+                <input type="text" id="recipient_input" placeholder="ID para mensaje privado...">
+                <input type="text" id="message_input" placeholder="Escribe un mensaje..." autocomplete="off" required>
+                <button id="send_button" type="submit">Enviar</button>
+            </form>
+        </div>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            const socket = io();
+
+            const messageForm = document.getElementById('message_form');
+            const messageInput = document.getElementById('message_input');
+            const recipientInput = document.getElementById('recipient_input');
+            const messagesContainer = document.getElementById('messages');
+            const userList = document.getElementById('user-list');
+            const userIdDisplay = document.getElementById('user-id-display');
+
+            let mySid = '';
+
+            // --- Conexión y actualización de usuarios ---
+            socket.on('connect', () => {
+                mySid = socket.id;
+                userIdDisplay.textContent = mySid;
+                console.log('Conectado al servidor con SID:', mySid);
+            });
+
+            socket.on('user_list', (users) => {
+                userList.innerHTML = '';
+                users.forEach(user => {
+                    const li = document.createElement('li');
+                    li.textContent = user === mySid ? `${user} (Tú)` : user;
+                    li.dataset.sid = user;
+                    li.addEventListener('click', () => {
+                        if (user !== mySid) {
+                            recipientInput.value = user;
+                        }
+                    });
+                    userList.appendChild(li);
+                });
+            });
+
+            // --- Envío de mensajes ---
+            messageForm.addEventListener('submit', (e) => {
+                e.preventDefault();
+                const message = messageInput.value.trim();
+                const recipient = recipientInput.value.trim();
+
+                if (message) {
+                    if (recipient && recipient !== mySid) {
+                        // Mensaje Privado
+                        socket.emit('private_message', { 'recipient_sid': recipient, 'message': message });
+                    } else {
+                        // Mensaje Público
+                        socket.emit('public_message', message);
+                    }
+                    messageInput.value = '';
+                }
+            });
+
+            // --- Recepción de mensajes ---
+            function addMessage(data, type = 'received') {
+                const msgDiv = document.createElement('div');
+                const senderSpan = document.createElement('span');
+
+                msgDiv.classList.add('message', type);
+                
+                senderSpan.classList.add('sender');
+                senderSpan.textContent = data.sender;
+
+                if (data.message.includes('Mensaje privado para')) {
+                    msgDiv.classList.add('private');
+                }
+
+                msgDiv.appendChild(senderSpan);
+                msgDiv.append(data.message);
+                messagesContainer.appendChild(msgDiv);
+                messagesContainer.scrollTop = messagesContainer.scrollHeight;
+            }
+
+            socket.on('new_public_message', (data) => {
+                addMessage(data, data.sender === mySid ? 'sent' : 'received');
+            });
+            
+            socket.on('new_private_message', (data) => {
+                const type = data.sender === mySid ? 'sent' : 'received';
+                const msgElement = addMessage(data, type);
+                // No es necesario añadir la clase 'private' aquí porque ya lo hace el CSS
+                // basado en el contenido del mensaje para el remitente. Para el receptor,
+                // sí es útil diferenciarlo visualmente.
+                if (type === 'received') {
+                    const msgDivs = document.querySelectorAll('.message');
+                    msgDivs[msgDivs.length -1].classList.add('private');
+                }
+            });
+
+            socket.on('error', (data) => {
+                alert(`Error del servidor: ${data.message}`);
+            });
+        });
+    </script>
+</body>
+</html>

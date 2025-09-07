@@ -4,3 +4,6 @@ autopep8
 
 # App
 flask
+Flask-SocketIO
+eventlet
+python-socketio[client]
